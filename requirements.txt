@@ -1,2 +1,3 @@
+# Core dependencies for Autonomous Library Management System v1.1.0
 flask>=3.0.0
 firebase-admin>=6.5.0
