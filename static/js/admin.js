@@ -66,7 +66,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!books || books.length === 0) {
       inventoryTbody.innerHTML = `
         <tr>
-          <td colspan="7" class="table-empty-state">
+          <td colspan="8" class="table-empty-state">
             No books found in the library catalog. Add one above!
           </td>
         </tr>
@@ -94,9 +94,64 @@ document.addEventListener("DOMContentLoaded", () => {
             ${available}
           </td>
           <td style="text-align: center;">${badgeHtml}</td>
+          <td style="text-align: center;">
+            <button 
+              type="button" 
+              class="btn btn-sm btn-danger delete-book-btn"
+              data-book-id="${book.id || ''}"
+              data-book-title="${escapeHtml(book.title || 'Untitled')}"
+            >
+              Delete
+            </button>
+          </td>
         </tr>
       `;
     }).join("");
+
+    // Attach listeners to Delete buttons
+    document.querySelectorAll(".delete-book-btn").forEach(btn => {
+      btn.addEventListener("click", handleDeleteBook);
+    });
+  }
+
+  // ==========================================
+  // ACTION: DELETE BOOK
+  // ==========================================
+  async function handleDeleteBook(e) {
+    const btn = e.currentTarget;
+    const bookId = btn.getAttribute("data-book-id");
+    const bookTitle = btn.getAttribute("data-book-title") || "this book";
+
+    if (!bookId) return;
+
+    if (!confirm(`Are you sure you want to delete "${bookTitle}"?`)) {
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Deleting...";
+
+    try {
+      const response = await fetch(`/api/books/${encodeURIComponent(bookId)}`, {
+        method: "DELETE"
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.success) {
+        showToast(data.message || `Book deleted successfully.`, "success");
+        await loadBooks();
+      } else {
+        showToast(data.message || "Failed to delete book.", "error");
+        btn.disabled = false;
+        btn.textContent = "Delete";
+      }
+    } catch (err) {
+      console.error("Error deleting book:", err);
+      showToast("Network error while deleting book.", "error");
+      btn.disabled = false;
+      btn.textContent = "Delete";
+    }
   }
 
   // ==========================================
