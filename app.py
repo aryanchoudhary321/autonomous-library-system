@@ -43,8 +43,8 @@ def verify_login():
         return jsonify({"success": False, "message": "Missing ID token."}), 400
 
     try:
-        # Verify the Firebase ID token using firebase_admin.auth
-        decoded_token = firebase_admin.auth.verify_id_token(id_token)
+        # Verify the Firebase ID token with clock_skew_seconds tolerance for local system time differences
+        decoded_token = firebase_admin.auth.verify_id_token(id_token, clock_skew_seconds=60)
         user_email = decoded_token.get("email", "").strip()
         uid = decoded_token.get("uid", "")
     except Exception as e:
@@ -59,38 +59,25 @@ def verify_login():
         if user_email_clean in [e.strip().lower() for e in ADMIN_EMAILS]:
             is_admin = True
 
-        # 2. Check Firestore 'admins' and 'admin' collections (checks doc ID and email fields)
+        # 2. Check Firestore 'admins' collection
         if not is_admin:
             try:
-                for col_name in ["admins", "admin"]:
-                    col_ref = db.collection(col_name)
-                    
-                    # Direct doc ID lookup
-                    doc = col_ref.document(user_email_clean).get()
-                    if doc.exists:
+                # Check direct document ID (e.g. admins/user@email.com)
+                doc_snap = db.collection("admins").document(user_email_clean).get()
+                if doc_snap.exists:
+                    is_admin = True
+                else:
+                    # Check document with matching email field
+                    query_snap = db.collection("admins").where("email", "==", user_email_clean).limit(1).get()
+                    if len(query_snap) > 0:
                         is_admin = True
-                        break
-
-                    # Scan documents in collection for email field or loose ID match
-                    for d in col_ref.stream():
-                        d_id = d.id.strip().lower()
-                        d_data = d.to_dict() or {}
-                        d_email = str(d_data.get("email", "")).strip().lower()
-
-                        if d_id == user_email_clean or d_email == user_email_clean:
-                            is_admin = True
-                            break
-                    if is_admin:
-                        break
-            except Exception as check_err:
-                print(f"[AUTH ERROR] Failed checking Firestore admin status: {check_err}")
-
-        print(f"[AUTH] Admin login attempt for '{user_email_clean}' -> Result: {'APPROVED' if is_admin else 'DENIED'}")
+            except Exception:
+                pass
 
         if not is_admin:
             return jsonify({
                 "success": False,
-                "message": f"Access denied: '{user_email_clean}' is not registered in the administrator database."
+                "message": "Access denied: This email is not registered in the administrator database."
             }), 403
         role = "admin"
         redirect_url = "/admin"
@@ -198,6 +185,51 @@ def handle_books():
 
     except Exception as e:
         return jsonify({"success": False, "message": f"Failed to add book: {str(e)}"}), 500
+
+
+@app.route("/api/books/<book_id>", methods=["DELETE"])
+def delete_book(book_id):
+    """
+    Admin Delete Book:
+    Protected for admin role. Deletes a book document from Firestore if it has no
+    active issued records (available_copies == total_copies), otherwise returns a 400 error.
+    """
+    if session.get("role") != "admin":
+        return jsonify({"success": False, "message": "Access denied: Administrator privileges required."}), 403
+
+    try:
+        book_id = str(book_id).strip()
+        if not book_id:
+            return jsonify({"success": False, "message": "book_id is required."}), 400
+
+        book_ref = db.collection("books").document(book_id)
+        book_snap = book_ref.get()
+
+        if not book_snap.exists:
+            return jsonify({"success": False, "message": "Book not found."}), 404
+
+        book_data = book_snap.to_dict()
+        available_copies = int(book_data.get("available_copies", 0))
+        total_copies = int(book_data.get("total_copies", 0))
+
+        # Check if any copies are currently issued
+        if available_copies != total_copies:
+            issued_count = total_copies - available_copies
+            return jsonify({
+                "success": False,
+                "message": f"Cannot delete book: {issued_count} copy(ies) are currently issued to students. All copies must be returned first."
+            }), 400
+
+        # Delete book from Firestore
+        book_ref.delete()
+
+        return jsonify({
+            "success": True,
+            "message": f"Book '{book_data.get('title', 'Untitled')}' successfully deleted from inventory."
+        })
+
+    except Exception as e:
+        return jsonify({"success": False, "message": f"Failed to delete book: {str(e)}"}), 500
 
 
 # ==========================================
@@ -368,10 +400,12 @@ def return_book():
         record_data = record_snap.to_dict()
         target_book_id = book_id or record_data.get("book_id")
 
-        # Update record status to 'returned'
+        # Update record status to 'returned' and store return_date
+        today_iso = date.today().isoformat()
         record_ref.update({
             "status": "returned",
-            "returned_at": date.today().isoformat()
+            "return_date": today_iso,
+            "returned_at": today_iso
         })
 
         # Increment available_copies in books
@@ -393,6 +427,34 @@ def return_book():
 
     except Exception as e:
         return jsonify({"success": False, "message": f"Failed to return book: {str(e)}"}), 500
+
+
+@app.route("/api/student/history/<email>", methods=["GET"])
+def get_student_history(email):
+    """
+    Fetches all issued_records where student_email == email and status == 'returned'.
+    """
+    try:
+        email = email.strip()
+        records = []
+        docs = db.collection("issued_records").where("student_email", "==", email).stream()
+
+        for doc in docs:
+            data = doc.to_dict()
+            if data.get("status") == "returned":
+                data["id"] = doc.id
+                records.append(data)
+
+        # Sort by return_date descending
+        records.sort(
+            key=lambda r: r.get("return_date") or r.get("returned_at") or r.get("issue_date") or "",
+            reverse=True
+        )
+
+        return jsonify(records)
+
+    except Exception as e:
+        return jsonify({"success": False, "message": f"Failed to fetch student history: {str(e)}"}), 500
 
 
 if __name__ == "__main__":
