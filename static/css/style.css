@@ -557,6 +557,12 @@ body {
   border: 1px solid var(--danger-border);
 }
 
+.badge-returned {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
 .badge-neutral {
   background: #f1f5f9;
   color: #475569;
@@ -610,6 +616,19 @@ body {
   background: #f8fafc;
   border-color: #cbd5e1;
   color: var(--text-main);
+}
+
+.btn-danger {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+  box-shadow: 0 2px 4px rgba(239, 68, 68, 0.2);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #dc2626;
+  border-color: #dc2626;
+  box-shadow: 0 4px 6px rgba(220, 38, 38, 0.28);
 }
 
 .btn-danger-outline {

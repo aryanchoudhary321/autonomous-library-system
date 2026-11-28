@@ -2,6 +2,7 @@
 document.addEventListener("DOMContentLoaded", () => {
   // DOM References
   const myRecordsTbody = document.getElementById("my-records-tbody");
+  const historyRecordsTbody = document.getElementById("history-records-tbody");
   const catalogTbody = document.getElementById("catalog-tbody");
   const catalogSearch = document.getElementById("catalog-search");
   const refreshStudentBtn = document.getElementById("refresh-student-btn");
@@ -93,6 +94,56 @@ document.addEventListener("DOMContentLoaded", () => {
           <td style="font-weight: 500;">${escapeHtml(rec.due_date || '—')}</td>
           <td style="text-align: center;">${fineDisplay}</td>
           <td style="text-align: center;">${statusBadge}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  // ==========================================
+  // FETCH & RENDER RETURNED BOOKS HISTORY
+  // ==========================================
+  async function loadHistoryRecords() {
+    if (!STUDENT_EMAIL || !historyRecordsTbody) return;
+
+    try {
+      const response = await fetch(`/api/student/history/${encodeURIComponent(STUDENT_EMAIL)}`);
+      const data = await response.json();
+      const records = Array.isArray(data) ? data : (data.records || []);
+      renderHistoryRecordsTable(records);
+    } catch (err) {
+      console.error("Error fetching student history:", err);
+      historyRecordsTbody.innerHTML = `
+        <tr>
+          <td colspan="4" class="table-empty-state" style="color: var(--danger);">
+            Failed to sync returned books history.
+          </td>
+        </tr>
+      `;
+    }
+  }
+
+  function renderHistoryRecordsTable(records) {
+    if (!records || records.length === 0) {
+      historyRecordsTbody.innerHTML = `
+        <tr>
+          <td colspan="4" class="table-empty-state">
+            No returned books on record yet.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    historyRecordsTbody.innerHTML = records.map(rec => {
+      const returnDate = rec.return_date || rec.returned_at || "—";
+      return `
+        <tr>
+          <td style="font-weight: 600; color: var(--text-main);">${escapeHtml(rec.book_title || 'Untitled')}</td>
+          <td>${escapeHtml(rec.issue_date || '—')}</td>
+          <td style="font-weight: 500;">${escapeHtml(returnDate)}</td>
+          <td style="text-align: center;">
+            <span class="badge badge-returned">Returned</span>
+          </td>
         </tr>
       `;
     }).join("");
@@ -194,8 +245,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (response.ok && data.success) {
         showToast(`Successfully issued "${bookTitle || 'Book'}" for 14 days!`, "success");
-        // Immediately refresh both sections
-        await Promise.all([loadMyRecords(), loadCatalog()]);
+        // Immediately refresh all sections
+        await Promise.all([loadMyRecords(), loadHistoryRecords(), loadCatalog()]);
       } else {
         showToast(data.message || "Failed to issue book.", "error");
         btn.disabled = false;
@@ -249,7 +300,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (refreshStudentBtn) {
     refreshStudentBtn.addEventListener("click", async () => {
       refreshStudentBtn.disabled = true;
-      await Promise.all([loadMyRecords(), loadCatalog()]);
+      await Promise.all([loadMyRecords(), loadHistoryRecords(), loadCatalog()]);
       showToast("Library portal synchronized.", "success");
       refreshStudentBtn.disabled = false;
     });
@@ -259,9 +310,10 @@ document.addEventListener("DOMContentLoaded", () => {
   // 6. REAL-TIME POLLING (Sync Admin Returns)
   // ==========================================
   // Polls every 12 seconds so if an admin checks out / returns a book,
-  // the student's active loans and available copies sync automatically.
+  // the student's active loans, returned history, and available copies sync automatically.
   setInterval(() => {
     loadMyRecords();
+    loadHistoryRecords();
     loadCatalog();
   }, 12000);
 
@@ -277,5 +329,5 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Initial fetch
-  Promise.all([loadMyRecords(), loadCatalog()]);
+  Promise.all([loadMyRecords(), loadHistoryRecords(), loadCatalog()]);
 });

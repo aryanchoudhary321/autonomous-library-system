@@ -121,7 +121,41 @@
         </div>
       </section>
 
-      <!-- SECTION 2: Search & Autonomous Self-Checkout Catalog -->
+      <!-- SECTION 2: Returned Books History -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-title-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 14 14"></polyline>
+              </svg>
+            </span>
+            <h2 class="card-title">Returned Books History</h2>
+          </div>
+          <span class="badge badge-returned">Returned History</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="custom-table" id="history-records-table">
+            <thead>
+              <tr>
+                <th>Book Title</th>
+                <th>Issue Date</th>
+                <th>Return Date</th>
+                <th style="text-align: center;">Status</th>
+              </tr>
+            </thead>
+            <tbody id="history-records-tbody">
+              <tr>
+                <td colspan="4" class="table-empty-state">Loading your returned books history...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 3: Search & Autonomous Self-Checkout Catalog -->
       <section class="card">
         <div class="card-header">
           <div class="card-title-group">
