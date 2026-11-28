@@ -1,0 +1,64 @@
+# Changelog
+
+All notable changes to the Autonomous Library Management System are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [v1.1.0] - 2026-11-28
+
+### Added
+- **Admin Book Deletion Endpoint (`DELETE /api/books/<book_id>`)**:
+  - Protected endpoint requiring administrator privileges.
+  - Validates that all copies are in the library (`available_copies == total_copies`) before allowing deletion. Returns `400 Bad Request` if any copies remain issued to students.
+- **Admin UI Book Delete Action**:
+  - Red **Delete** action button (`.btn-danger`) on every book row in the Live Inventory table.
+  - Interactive confirmation prompt before deletion and real-time inventory table refresh.
+- **Student Loan Return History (`GET /api/student/history/<email>`)**:
+  - Dedicated endpoint fetching all historical returned books for a student.
+  - Preserves completed borrowings upon return rather than deleting records.
+- **Student Dashboard History View**:
+  - **Returned Books History** table in the student portal displaying Book Title, Issue Date, Return Date, and `.badge-returned` status badge.
+  - Integrated into initial load, manual synchronization, and live polling routines.
+- **Automated Unit Test Suite (`tests/test_library_logic.py`)**:
+  - Built-in `unittest` suite covering overdue fine calculations (0 days = ₹0, 4 days = ₹20).
+  - Book availability validation (`available_copies > 0`).
+  - Route protection checks verifying unauthenticated redirection for `/admin` and `/student`.
+- **CSS Design System Updates**:
+  - Added `.btn-danger` button styling with hover and active states.
+  - Added `.badge-returned` light green status badge component.
+
+### Changed
+- **Return Clearance Flow (`POST /api/admin/checkout-return`)**:
+  - Updates loan record status to `'returned'` and populates `return_date` (and `returned_at`) with today's ISO date instead of hard-deleting records.
+- **Documentation**:
+  - Added "Running Tests" documentation and v1.1.0 feature updates to `README.md`.
+  - Added header comment to `requirements.txt`.
+
+---
+
+## [v1.0.0] - 2026-11-22
+
+### Added
+- **Dual-Role Firebase Authentication**:
+  - Client-side modular Firebase Web SDK v10+ with toggleable tabs for Student and Admin logins.
+  - Server-side ID token verification via Firebase Admin SDK with custom clock-drift tolerance patch in PyJWT.
+- **Dynamic Administrator Authorization**:
+  - Dynamic verification against Firestore `admins` collection with local fallback in `app.py`.
+- **Autonomous Student Self-Issue (`POST /api/issue`)**:
+  - Real-time catalog search by title, author, ISBN, or RFID tag.
+  - One-click autonomous borrowing that creates 14-day loan records in `issued_records` and decrements available inventory copies.
+  - Automatic button disabling when inventory reaches 0.
+- **Admin Real-Time Dashboard (`GET /api/admin/records` & `POST /api/admin/checkout-return`)**:
+  - Live inventory monitoring with dynamic metrics (Total Titles, Available Copies, Active Loans).
+  - Add Book form uploading new books to Cloud Firestore.
+  - Return clearance queue with instant inventory increment upon return.
+- **Automated Overdue Fine Engine**:
+  - Dynamic calculation of fines at ₹5 per overdue day beyond the 14-day loan limit.
+- **Batch Dataset Seeding (`seed_books.py`)**:
+  - Ingestion tool reading `dataset/BooksDatasetClean.csv`.
+  - Cleans author prefixes, generates sequential ISBNs/RFID tags, and atomically writes 50 books in under 2 seconds using `db.batch()`.
+- **Modern Responsive Design System (`static/css/style.css`)**:
+  - Modern typography (`Inter`), responsive CSS Grid/Flexbox layouts, glassmorphic cards, custom tables, status badges, and toast notifications.
