@@ -7,6 +7,23 @@ document.addEventListener("DOMContentLoaded", () => {
   const catalogSearch = document.getElementById("catalog-search");
   const refreshStudentBtn = document.getElementById("refresh-student-btn");
   const toastContainer = document.getElementById("toast-container");
+  const issueAlertBanner = document.getElementById("issue-alert-banner");
+  const issueAlertMessage = document.getElementById("issue-alert-message");
+
+  // Helper functions for issue alert banner
+  function showIssueAlert(message, type = "danger") {
+    if (!issueAlertBanner || !issueAlertMessage) return;
+    issueAlertBanner.className = `alert alert-${type} show`;
+    issueAlertBanner.style.display = "flex";
+    issueAlertMessage.textContent = message;
+    issueAlertBanner.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function hideIssueAlert() {
+    if (!issueAlertBanner) return;
+    issueAlertBanner.className = "alert";
+    issueAlertBanner.style.display = "none";
+  }
 
   // Metric Elements
   const statMyLoans = document.getElementById("stat-my-loans");
@@ -228,6 +245,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (!bookId) return;
 
+    hideIssueAlert();
     btn.disabled = true;
     btn.textContent = "Issuing...";
 
@@ -244,17 +262,22 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await response.json();
 
       if (response.ok && data.success) {
+        hideIssueAlert();
         showToast(`Successfully issued "${bookTitle || 'Book'}" for 14 days!`, "success");
         // Immediately refresh all sections
         await Promise.all([loadMyRecords(), loadHistoryRecords(), loadCatalog()]);
       } else {
-        showToast(data.message || "Failed to issue book.", "error");
+        const errorMsg = data.error || data.message || "Failed to issue book.";
+        showIssueAlert(errorMsg, "danger");
+        showToast(errorMsg, "error");
         btn.disabled = false;
         btn.textContent = "Autonomous Self-Issue";
       }
     } catch (err) {
       console.error("Error self-issuing book:", err);
-      showToast("Network error while issuing book.", "error");
+      const networkError = "Network error while issuing book.";
+      showIssueAlert(networkError, "danger");
+      showToast(networkError, "error");
       btn.disabled = false;
       btn.textContent = "Autonomous Self-Issue";
     }

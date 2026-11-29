@@ -249,9 +249,34 @@ def issue_book():
         student_email = str(data.get("student_email") or session.get("user_email") or "").strip()
 
         if not book_id:
-            return jsonify({"success": False, "message": "book_id is required."}), 400
+            return jsonify({"success": False, "error": "book_id is required.", "message": "book_id is required."}), 400
         if not student_email:
-            return jsonify({"success": False, "message": "student_email is required."}), 400
+            return jsonify({"success": False, "error": "student_email is required.", "message": "student_email is required."}), 400
+
+        # Query existing active issued records for this student BEFORE issuing
+        active_student_loans = []
+        user_records_stream = db.collection("issued_records").where("student_email", "==", student_email).stream()
+        for rec in user_records_stream:
+            rec_data = rec.to_dict() or {}
+            if rec_data.get("status") == "issued":
+                active_student_loans.append(rec_data)
+
+        # Guard 1: Duplicate issue check (already has active loan for the same book_id)
+        for loan in active_student_loans:
+            if str(loan.get("book_id", "")).strip() == book_id:
+                return jsonify({
+                    "success": False,
+                    "error": "You have already issued this book.",
+                    "message": "You have already issued this book."
+                }), 400
+
+        # Guard 2: Borrowing limit check (maximum 3 active books)
+        if len(active_student_loans) >= 3:
+            return jsonify({
+                "success": False,
+                "error": "Maximum limit of 3 active books reached.",
+                "message": "Maximum limit of 3 active books reached."
+            }), 400
 
         # Retrieve book from Firestore
         book_ref = db.collection("books").document(book_id)
