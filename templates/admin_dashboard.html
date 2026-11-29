@@ -43,44 +43,44 @@
         </button>
       </div>
 
-      <!-- Quick Stats Row -->
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-icon primary">
+      <!-- Admin Summary KPI Cards (3-Card Summary Row) -->
+      <div class="kpi-grid stats-grid" id="admin-kpi-summary">
+        <div class="kpi-card stat-card">
+          <div class="kpi-icon stat-icon primary">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
               <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
             </svg>
           </div>
-          <div>
-            <div class="stat-number" id="stat-total-titles">0</div>
-            <div class="stat-label">Total Titles</div>
+          <div class="kpi-content">
+            <div class="kpi-value stat-number" id="stat-total-titles">0</div>
+            <div class="kpi-label stat-label">Total Catalog Titles</div>
           </div>
         </div>
 
-        <div class="stat-card">
-          <div class="stat-icon success">
+        <div class="kpi-card stat-card">
+          <div class="kpi-icon stat-icon success">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
               <polyline points="22 4 12 14.01 9 11.01"></polyline>
             </svg>
           </div>
-          <div>
-            <div class="stat-number" id="stat-available-copies">0</div>
-            <div class="stat-label">Available Copies</div>
+          <div class="kpi-content">
+            <div class="kpi-value stat-number" id="stat-available-copies">0</div>
+            <div class="kpi-label stat-label">Total Available Copies</div>
           </div>
         </div>
 
-        <div class="stat-card">
-          <div class="stat-icon warning">
+        <div class="kpi-card stat-card">
+          <div class="kpi-icon stat-icon warning">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"></circle>
               <polyline points="12 6 12 12 16 14"></polyline>
             </svg>
           </div>
-          <div>
-            <div class="stat-number" id="stat-active-issued">0</div>
-            <div class="stat-label">Active Issued Loans</div>
+          <div class="kpi-content">
+            <div class="kpi-value stat-number" id="stat-active-issued">0</div>
+            <div class="kpi-label stat-label">Active Issued Books</div>
           </div>
         </div>
       </div>

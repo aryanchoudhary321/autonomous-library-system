@@ -140,7 +140,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (response.ok && data.success) {
         showToast(data.message || `Book deleted successfully.`, "success");
-        await loadBooks();
+        await Promise.all([loadBooks(), loadIssuedRecords()]);
       } else {
         showToast(data.message || "Failed to delete book.", "error");
         btn.disabled = false;
