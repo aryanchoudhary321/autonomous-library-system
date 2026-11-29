@@ -314,50 +314,78 @@ body {
   gap: 0.75rem;
 }
 
-/* Stats Counter Row */
-.stats-grid {
+/* Stats & KPI Counter Row */
+.stats-grid,
+.kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 1.25rem;
   margin-bottom: 1.75rem;
 }
 
-.stat-card {
+.stat-card,
+.kpi-card {
   background: #ffffff;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 1.25rem;
+  padding: 1.25rem 1.4rem;
   display: flex;
   align-items: center;
-  gap: 1rem;
-  box-shadow: var(--shadow-xs);
+  gap: 1.15rem;
+  box-shadow: var(--shadow-sm);
+  transition: all 0.2s ease;
+  position: relative;
 }
 
-.stat-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
+.kpi-card:hover,
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: #cbd5e1;
+}
+
+.stat-icon,
+.kpi-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
 }
 
-.stat-icon.primary { background: var(--primary-subtle); color: var(--primary); }
-.stat-icon.success { background: var(--success-bg); color: var(--success); }
-.stat-icon.warning { background: var(--warning-bg); color: var(--warning); }
-.stat-icon.danger { background: var(--danger-bg); color: var(--danger); }
+.kpi-card:hover .kpi-icon,
+.stat-card:hover .stat-icon {
+  transform: scale(1.05);
+}
 
-.stat-number {
-  font-size: 1.5rem;
+.kpi-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.stat-icon.primary, .kpi-icon.primary { background: var(--primary-subtle); color: var(--primary); }
+.stat-icon.success, .kpi-icon.success { background: var(--success-bg); color: var(--success); }
+.stat-icon.warning, .kpi-icon.warning { background: var(--warning-bg); color: var(--warning); }
+.stat-icon.danger, .kpi-icon.danger { background: var(--danger-bg); color: var(--danger); }
+
+.stat-number,
+.kpi-value {
+  font-size: 1.65rem;
   font-weight: 700;
   color: var(--text-main);
-  line-height: 1.2;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
 }
 
-.stat-label {
-  font-size: 0.82rem;
-  font-weight: 500;
+.stat-label,
+.kpi-label {
+  font-size: 0.84rem;
+  font-weight: 600;
   color: var(--text-muted);
+  margin-top: 0.25rem;
 }
 
 /* ===============================
