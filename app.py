@@ -1,4 +1,5 @@
 import os
+import math
 import joblib
 import numpy as np
 from datetime import datetime, date, timedelta, timezone
@@ -78,6 +79,60 @@ def compute_loan_risk(active_loans_count, past_late_rate, book_stock_ratio, is_e
         risk_level = "High"
 
     return risk_score, risk_level
+
+
+# ==========================================
+# ML DEMAND FORECASTING MODEL CONFIGURATION
+# ==========================================
+DEMAND_MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ml", "demand_forecast_model.pkl")
+_demand_artifact = None
+
+def get_demand_model():
+    """
+    Returns the trained RandomForestRegressor artifact for category demand forecasting,
+    auto-training it if missing.
+    """
+    global _demand_artifact
+    if _demand_artifact is None:
+        if not os.path.exists(DEMAND_MODEL_PATH):
+            try:
+                from ml.train_demand_model import train_and_save_demand_model
+                print("[ML] Demand forecast model not found. Auto-training now...")
+                _demand_artifact, _ = train_and_save_demand_model(DEMAND_MODEL_PATH)
+            except Exception as e:
+                print(f"[ML ERROR] Failed to auto-train demand model: {e}")
+                return None
+        else:
+            try:
+                _demand_artifact = joblib.load(DEMAND_MODEL_PATH)
+                print(f"[ML] Demand forecast model loaded from {DEMAND_MODEL_PATH}")
+            except Exception as e:
+                print(f"[ML ERROR] Failed to load demand model: {e}")
+                return None
+    return _demand_artifact
+
+# Load or auto-train on startup
+get_demand_model()
+
+
+def map_book_category(cat_str):
+    """
+    Normalizes arbitrary category strings into one of the 5 canonical categories:
+    [Fiction, History, Cooking, Reference, Science].
+    """
+    if not cat_str or not isinstance(cat_str, str):
+        return "Fiction"
+    s = cat_str.strip().lower()
+    if any(k in s for k in ["science", "tech", "comput", "math", "physics", "biology"]):
+        return "Science"
+    if any(k in s for k in ["history", "biograph", "memoir", "war", "civil"]):
+        return "History"
+    if any(k in s for k in ["cook", "food", "culinary", "recipe", "baking"]):
+        return "Cooking"
+    if any(k in s for k in ["reference", "dictionar", "encyclop", "handbook", "guide"]):
+        return "Reference"
+    return "Fiction"
+
 
 # ==========================================
 # ADMIN CONFIGURATION
@@ -656,6 +711,100 @@ def get_student_history(email):
 
     except Exception as e:
         return jsonify({"success": False, "message": f"Failed to fetch student history: {str(e)}"}), 500
+
+
+@app.route("/api/admin/demand-forecast", methods=["GET"])
+def get_demand_forecast():
+    """
+    AI Inventory Procurement Forecast:
+    Protected for admin role. Aggregates current Firestore books stock by category,
+    predicts next month's expected borrows via demand_forecast_model.pkl, and computes:
+    recommended_order = max(0, ceil(predicted_demand * 1.2) - current_total_copies).
+    """
+    if session.get("role") != "admin":
+        return jsonify({"success": False, "message": "Access denied: Administrator privileges required."}), 403
+
+    try:
+        artifact = get_demand_model()
+        model = artifact.get("model") if artifact else None
+        cat_encoded_map = artifact.get("category_to_encoded", {}) if artifact else {}
+        canonical_categories = artifact.get("categories", ["Fiction", "History", "Cooking", "Reference", "Science"]) if artifact else ["Fiction", "History", "Cooking", "Reference", "Science"]
+
+        # 1. Aggregate current stock by category from Firestore books collection
+        category_stock = {
+            cat: {"total_copies": 0, "available_copies": 0, "titles_count": 0}
+            for cat in canonical_categories
+        }
+
+        books_docs = db.collection("books").stream()
+        for doc in books_docs:
+            b_data = doc.to_dict() or {}
+            raw_cat = b_data.get("category") or ""
+            norm_cat = map_book_category(raw_cat)
+            if norm_cat not in category_stock:
+                norm_cat = "Fiction"
+
+            tot = int(b_data.get("total_copies", 0))
+            avail = int(b_data.get("available_copies", 0))
+            category_stock[norm_cat]["total_copies"] += tot
+            category_stock[norm_cat]["available_copies"] += avail
+            category_stock[norm_cat]["titles_count"] += 1
+
+        # 2. Determine target next calendar month
+        now = datetime.now()
+        next_month = (now.month % 12) + 1
+        is_exam = 1 if next_month in [4, 5, 11, 12] else 0
+
+        # Category baseline circulation volumes
+        category_base_lags = {
+            "Fiction": (44.0, 42.0),
+            "History": (28.0, 26.0),
+            "Cooking": (22.0, 20.0),
+            "Reference": (20.0, 18.0),
+            "Science": (34.0, 32.0)
+        }
+
+        forecast_results = []
+
+        for cat in canonical_categories:
+            current_total = category_stock[cat]["total_copies"]
+            current_avail = category_stock[cat]["available_copies"]
+            titles_cnt = category_stock[cat]["titles_count"]
+            cat_idx = cat_encoded_map.get(cat, 0)
+            lag_1, lag_2 = category_base_lags.get(cat, (25.0, 25.0))
+
+            # 3. Predict next month's expected demand
+            if model is not None:
+                try:
+                    feat = np.array([[float(cat_idx), float(next_month), float(lag_1), float(lag_2), float(is_exam)]])
+                    raw_pred = float(model.predict(feat)[0])
+                    predicted_demand = round(max(5.0, raw_pred), 1)
+                except Exception as pred_err:
+                    print(f"[ML ERROR] Demand prediction failed for {cat}: {pred_err}")
+                    predicted_demand = round(lag_1 * 1.05, 1)
+            else:
+                predicted_demand = round(lag_1 * (1.15 if is_exam else 1.0), 1)
+
+            # 4. Compute recommended procurement order
+            # Formula: recommended_order = max(0, ceil(predicted_demand * 1.2) - current_total_copies)
+            buffer_target = math.ceil(predicted_demand * 1.2)
+            recommended_order = max(0, buffer_target - current_total)
+
+            forecast_results.append({
+                "category": cat,
+                "current_total_copies": current_total,
+                "current_available_copies": current_avail,
+                "titles_count": titles_cnt,
+                "predicted_demand": predicted_demand,
+                "recommended_order": recommended_order,
+                "target_month": next_month,
+                "target_month_name": date(2000, next_month, 1).strftime("%B")
+            })
+
+        return jsonify(forecast_results)
+
+    except Exception as e:
+        return jsonify({"success": False, "message": f"Failed to generate demand forecast: {str(e)}"}), 500
 
 
 if __name__ == "__main__":
