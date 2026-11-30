@@ -591,6 +591,39 @@ body {
   border: 1px solid #a7f3d0;
 }
 
+/* Predictive Return Risk Badges */
+.badge-risk-low {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.badge-risk-medium {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.badge-risk-high {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+/* AI Inventory Procurement Badges */
+.badge-procure-info {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.badge-procure-alert {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  font-weight: 700;
+}
+
 .badge-neutral {
   background: #f1f5f9;
   color: #475569;
