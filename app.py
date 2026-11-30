@@ -1,4 +1,6 @@
 import os
+import joblib
+import numpy as np
 from datetime import datetime, date, timedelta, timezone
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for
 from firebase_config import db, auth
@@ -6,6 +8,76 @@ import firebase_admin.auth
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "autonomous-library-secret-key-2026")
+
+# ==========================================
+# ML OVERDUE RISK MODEL CONFIGURATION
+# ==========================================
+ML_MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ml", "overdue_risk_model.pkl")
+_risk_model = None
+
+def get_risk_model():
+    """
+    Returns the trained LogisticRegression pipeline, auto-training it if missing.
+    """
+    global _risk_model
+    if _risk_model is None:
+        if not os.path.exists(ML_MODEL_PATH):
+            try:
+                from ml.train_risk_model import train_and_save_model
+                print("[ML] Overdue risk model not found. Auto-training now...")
+                _risk_model, _ = train_and_save_model(ML_MODEL_PATH)
+            except Exception as e:
+                print(f"[ML ERROR] Failed to auto-train risk model: {e}")
+                return None
+        else:
+            try:
+                _risk_model = joblib.load(ML_MODEL_PATH)
+                print(f"[ML] Overdue risk model loaded from {ML_MODEL_PATH}")
+            except Exception as e:
+                print(f"[ML ERROR] Failed to load risk model: {e}")
+                return None
+    return _risk_model
+
+# Load or auto-train on startup
+get_risk_model()
+
+
+def compute_loan_risk(active_loans_count, past_late_rate, book_stock_ratio, is_exam_month, overdue_days=0):
+    """
+    Predicts overdue risk_score (0.0 - 100.0%) and risk_level (Low < 35%, Medium 35–69%, High >= 70%)
+    using the trained StandardScaler + LogisticRegression pipeline.
+    """
+    model = get_risk_model()
+    if model is not None:
+        try:
+            features = np.array([[
+                float(active_loans_count),
+                float(past_late_rate),
+                float(book_stock_ratio),
+                float(is_exam_month)
+            ]])
+            prob = float(model.predict_proba(features)[0][1])
+        except Exception as e:
+            print(f"[ML ERROR] Prediction error: {e}")
+            prob = 0.25
+    else:
+        # Heuristic fallback if model unavailable
+        prob = min(max(0.15 + (active_loans_count * 0.1) + (past_late_rate * 0.4) + ((1.0 - book_stock_ratio) * 0.15) + (0.1 if is_exam_month else 0.0), 0.05), 0.95)
+
+    # If the loan is already overdue past its due date, risk probability is naturally elevated
+    if overdue_days > 0:
+        prob = max(prob, 0.85 + min(overdue_days * 0.03, 0.14))
+
+    risk_score = round(min(max(prob * 100.0, 0.0), 100.0), 1)
+
+    if risk_score < 35.0:
+        risk_level = "Low"
+    elif risk_score < 70.0:
+        risk_level = "Medium"
+    else:
+        risk_level = "High"
+
+    return risk_score, risk_level
 
 # ==========================================
 # ADMIN CONFIGURATION
@@ -324,37 +396,84 @@ def issue_book():
 def get_student_records(email):
     """
     Fetches all issued_records where student_email == email and status == 'issued',
-    dynamically calculating fine_amount at ₹5 per overdue day.
+    dynamically calculating fine_amount at ₹5 per overdue day and predictive overdue risk.
     """
     try:
         email = email.strip()
         records = []
         today = date.today()
+        is_exam_month = 1 if datetime.now().month in [4, 5, 11, 12] else 0
 
-        # Query records matching student email
-        docs = db.collection("issued_records").where("student_email", "==", email).stream()
+        # Query all records for this student to determine active count and historical late rate
+        docs = list(db.collection("issued_records").where("student_email", "==", email).stream())
+
+        active_docs = []
+        returned_count = 0
+        late_returned_count = 0
 
         for doc in docs:
             data = doc.to_dict()
-            if data.get("status") == "issued":
-                data["id"] = doc.id
-                due_date_str = data.get("due_date", "")
+            data["id"] = doc.id
+            status = data.get("status")
+            if status == "issued":
+                active_docs.append(data)
+            elif status == "returned":
+                returned_count += 1
+                ret_date = data.get("return_date") or data.get("returned_at", "")
+                due_d = data.get("due_date", "")
+                if ret_date and due_d and ret_date > due_d:
+                    late_returned_count += 1
 
-                fine_amount = 0
-                overdue_days = 0
+        active_loans_count = len(active_docs)
+        past_late_rate = (late_returned_count / returned_count) if returned_count > 0 else 0.15
 
-                if due_date_str:
-                    try:
-                        due_date_obj = datetime.fromisoformat(due_date_str.replace("Z", "+00:00")).date()
-                        if today > due_date_obj:
-                            overdue_days = (today - due_date_obj).days
-                            fine_amount = overdue_days * 5
-                    except Exception:
-                        pass
+        # Cache book stock ratios to minimize Firestore reads
+        book_cache = {}
 
-                data["fine_amount"] = fine_amount
-                data["overdue_days"] = overdue_days
-                records.append(data)
+        for data in active_docs:
+            due_date_str = data.get("due_date", "")
+            fine_amount = 0
+            overdue_days = 0
+
+            if due_date_str:
+                try:
+                    due_date_obj = datetime.fromisoformat(due_date_str.replace("Z", "+00:00")).date()
+                    if today > due_date_obj:
+                        overdue_days = (today - due_date_obj).days
+                        fine_amount = overdue_days * 5
+                except Exception:
+                    pass
+
+            # Resolve book stock ratio
+            book_id = str(data.get("book_id", "")).strip()
+            if book_id not in book_cache:
+                try:
+                    book_snap = db.collection("books").document(book_id).get()
+                    if book_snap.exists:
+                        b_dict = book_snap.to_dict() or {}
+                        tot = float(b_dict.get("total_copies", 1))
+                        avail = float(b_dict.get("available_copies", 0))
+                        book_cache[book_id] = min(max(avail / tot if tot > 0 else 0.5, 0.0), 1.0)
+                    else:
+                        book_cache[book_id] = 0.5
+                except Exception:
+                    book_cache[book_id] = 0.5
+            book_stock_ratio = book_cache[book_id]
+
+            # Compute ML risk score and level
+            risk_score, risk_level = compute_loan_risk(
+                active_loans_count=active_loans_count,
+                past_late_rate=past_late_rate,
+                book_stock_ratio=book_stock_ratio,
+                is_exam_month=is_exam_month,
+                overdue_days=overdue_days
+            )
+
+            data["fine_amount"] = fine_amount
+            data["overdue_days"] = overdue_days
+            data["risk_score"] = risk_score
+            data["risk_level"] = risk_level
+            records.append(data)
 
         return jsonify(records)
 
@@ -366,34 +485,91 @@ def get_student_records(email):
 def get_admin_records():
     """
     Fetches all issued_records where status == 'issued' across all students,
-    including calculated overdue days and fine amounts.
+    including calculated overdue days, fine amounts, and predictive overdue risk.
     """
     try:
         records = []
         today = date.today()
-        docs = db.collection("issued_records").stream()
+        is_exam_month = 1 if datetime.now().month in [4, 5, 11, 12] else 0
 
-        for doc in docs:
+        all_docs = list(db.collection("issued_records").stream())
+
+        # Precompute active loan counts and past late rates per student
+        student_active_counts = {}
+        student_returned_counts = {}
+        student_late_counts = {}
+
+        active_loans = []
+
+        for doc in all_docs:
             data = doc.to_dict()
-            if data.get("status") == "issued":
-                data["id"] = doc.id
-                due_date_str = data.get("due_date", "")
+            data["id"] = doc.id
+            s_email = str(data.get("student_email", "")).strip().lower()
+            status = data.get("status")
 
-                fine_amount = 0
-                overdue_days = 0
+            if status == "issued":
+                active_loans.append(data)
+                student_active_counts[s_email] = student_active_counts.get(s_email, 0) + 1
+            elif status == "returned":
+                student_returned_counts[s_email] = student_returned_counts.get(s_email, 0) + 1
+                ret_date = data.get("return_date") or data.get("returned_at", "")
+                due_d = data.get("due_date", "")
+                if ret_date and due_d and ret_date > due_d:
+                    student_late_counts[s_email] = student_late_counts.get(s_email, 0) + 1
 
-                if due_date_str:
-                    try:
-                        due_date_obj = datetime.fromisoformat(due_date_str.replace("Z", "+00:00")).date()
-                        if today > due_date_obj:
-                            overdue_days = (today - due_date_obj).days
-                            fine_amount = overdue_days * 5
-                    except Exception:
-                        pass
+        book_cache = {}
 
-                data["fine_amount"] = fine_amount
-                data["overdue_days"] = overdue_days
-                records.append(data)
+        for data in active_loans:
+            s_email = str(data.get("student_email", "")).strip().lower()
+            due_date_str = data.get("due_date", "")
+            fine_amount = 0
+            overdue_days = 0
+
+            if due_date_str:
+                try:
+                    due_date_obj = datetime.fromisoformat(due_date_str.replace("Z", "+00:00")).date()
+                    if today > due_date_obj:
+                        overdue_days = (today - due_date_obj).days
+                        fine_amount = overdue_days * 5
+                except Exception:
+                    pass
+
+            # Resolve book stock ratio
+            book_id = str(data.get("book_id", "")).strip()
+            if book_id not in book_cache:
+                try:
+                    book_snap = db.collection("books").document(book_id).get()
+                    if book_snap.exists:
+                        b_dict = book_snap.to_dict() or {}
+                        tot = float(b_dict.get("total_copies", 1))
+                        avail = float(b_dict.get("available_copies", 0))
+                        book_cache[book_id] = min(max(avail / tot if tot > 0 else 0.5, 0.0), 1.0)
+                    else:
+                        book_cache[book_id] = 0.5
+                except Exception:
+                    book_cache[book_id] = 0.5
+            book_stock_ratio = book_cache[book_id]
+
+            # Compute student features
+            active_loans_count = student_active_counts.get(s_email, 1)
+            ret_total = student_returned_counts.get(s_email, 0)
+            ret_late = student_late_counts.get(s_email, 0)
+            past_late_rate = (ret_late / ret_total) if ret_total > 0 else 0.15
+
+            # Compute ML risk score and level
+            risk_score, risk_level = compute_loan_risk(
+                active_loans_count=active_loans_count,
+                past_late_rate=past_late_rate,
+                book_stock_ratio=book_stock_ratio,
+                is_exam_month=is_exam_month,
+                overdue_days=overdue_days
+            )
+
+            data["fine_amount"] = fine_amount
+            data["overdue_days"] = overdue_days
+            data["risk_score"] = risk_score
+            data["risk_level"] = risk_level
+            records.append(data)
 
         return jsonify(records)
 
