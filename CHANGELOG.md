@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.3.1] - 2026-11-30
+
+### Added
+- **Collapsible Student Accordion for Active Clearance Queue**:
+  - Grouped active issued loan records from `GET /api/admin/records` by `student_email` (Student ID).
+  - Each unique student is displayed as a clean, interactive summary row showing:
+    - Student ID / Email with avatar badge
+    - Active books count badge (e.g., `3 Active Books`)
+    - Total aggregated pending fine (`₹<amount>`)
+    - Highest risk level badge (`Low` / `Medium` / `High`) across their active loans
+    - Smoothly animated expand/collapse chevron icon
+  - Nested tables smoothly expand to display loan-level details: Book Title, Issue Date, Due Date, Fine (₹), Return Risk, and Checkout / Return Book action.
+  - **State Persistence Across Returns**: Retains expanded student state in memory across book returns so administrators can clear multiple loans for the same student consecutively without re-expanding rows.
+- **CSS Design System Enhancements (`static/css/style.css`)**:
+  - Added styles for `.accordion-container`, `.accordion-item`, `.accordion-header`, `.accordion-chevron`, `.accordion-collapse`, and embedded `.nested-table` with keyboard accessibility and responsive layouts.
+
+---
+
 ## [v1.3.0] - 2026-11-30
 
 ### Added
@@ -69,6 +87,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation**:
   - Added "Running Tests" documentation and v1.1.0 feature updates to `README.md`.
   - Added header comment to `requirements.txt`.
+
+---
+
+## [v1.3.1] - 2026-11-30
+
+### Added
+- **Collapsible Student Accordion for Active Clearance Queue**:
+  - Grouped active issued loan records from `GET /api/admin/records` by `student_email` (Student ID).
+  - Each unique student is displayed as a clean, interactive summary row showing:
+    - Student ID / Email with avatar badge
+    - Active books count badge (e.g., `3 Active Books`)
+    - Total aggregated pending fine (`₹<amount>`)
+    - Highest risk level badge (`Low` / `Medium` / `High`) across their active loans
+    - Smoothly animated expand/collapse chevron icon
+  - Nested tables smoothly expand to display loan-level details: Book Title, Issue Date, Due Date, Fine (₹), Return Risk, and Checkout / Return Book action.
+  - **State Persistence Across Returns**: Retains expanded student state in memory across book returns so administrators can clear multiple loans for the same student consecutively without re-expanding rows.
+- **CSS Design System Enhancements (`static/css/style.css`)**:
+  - Added styles for `.accordion-container`, `.accordion-item`, `.accordion-header`, `.accordion-chevron`, `.accordion-collapse`, and embedded `.nested-table` with keyboard accessibility and responsive layouts.
 
 ---
 

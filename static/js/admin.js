@@ -4,7 +4,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const addBookForm = document.getElementById("add-book-form");
   const addBookBtn = document.getElementById("add-book-btn");
   const inventoryTbody = document.getElementById("inventory-table-body");
-  const issuedTbody = document.getElementById("issued-table-body");
+  const issuedAccordionContainer = document.getElementById("issued-accordion-container") || document.getElementById("issued-table-body");
   const forecastTbody = document.getElementById("forecast-table-body");
   const forecastTargetMonth = document.getElementById("forecast-target-month");
   const inventorySearch = document.getElementById("inventory-search");
@@ -16,9 +16,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const statAvailableCopies = document.getElementById("stat-available-copies");
   const statActiveIssued = document.getElementById("stat-active-issued");
 
-  // In-memory cache for search filtering
+  // In-memory cache for search filtering and accordion state
   let allBooks = [];
   let allIssuedRecords = [];
+  const expandedStudentEmails = new Set();
 
   // Toast Notification Helper
   function showToast(message, type = "success") {
@@ -157,79 +158,215 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ==========================================
-  // FETCH & RENDER ACTIVE ISSUED RECORDS
+  // FETCH & RENDER ACTIVE ISSUED RECORDS (GROUPED ACCORDION)
   // ==========================================
   async function loadIssuedRecords() {
     try {
       const response = await fetch("/api/admin/records");
       const data = await response.json();
       allIssuedRecords = Array.isArray(data) ? data : (data.records || []);
-      renderIssuedTable(allIssuedRecords);
+      renderIssuedAccordion(allIssuedRecords);
       updateStats();
     } catch (err) {
       console.error("Error fetching issued records:", err);
-      issuedTbody.innerHTML = `
-        <tr>
-          <td colspan="6" class="table-empty-state" style="color: var(--danger);">
+      if (issuedAccordionContainer) {
+        issuedAccordionContainer.innerHTML = `
+          <div class="table-empty-state" style="color: var(--danger);">
             Failed to load active issued records.
-          </td>
-        </tr>
-      `;
+          </div>
+        `;
+      }
     }
   }
 
-  function renderIssuedTable(records) {
+  function renderIssuedAccordion(records) {
+    if (!issuedAccordionContainer) return;
+
     if (!records || records.length === 0) {
-      issuedTbody.innerHTML = `
-        <tr>
-          <td colspan="7" class="table-empty-state">
+      expandedStudentEmails.clear();
+      issuedAccordionContainer.innerHTML = `
+        <div class="table-empty-state">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="margin: 0 auto 0.75rem; display: block; color: #94a3b8;">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 14 14"></polyline>
+          </svg>
+          <p style="font-weight: 500; font-size: 0.95rem; color: var(--text-muted); margin-bottom: 0;">
             No active issued books right now. All borrowed books are returned!
-          </td>
-        </tr>
+          </p>
+        </div>
       `;
       return;
     }
 
-    issuedTbody.innerHTML = records.map(record => {
-      const fine = Number(record.fine_amount || 0);
-      const overdue = Number(record.overdue_days || 0);
-      const fineBadge = fine > 0
-        ? `<span class="badge badge-danger" title="${overdue} days overdue">₹${fine} (${overdue}d)</span>`
-        : `<span class="badge badge-success">₹0</span>`;
+    // 1. Group records by student_email
+    const studentGroups = {};
+    for (const record of records) {
+      const email = (record.student_email || "Unknown Student").trim();
+      if (!studentGroups[email]) {
+        studentGroups[email] = [];
+      }
+      studentGroups[email].push(record);
+    }
 
-      // Color-coded Return Risk badge (Low < 35%, Medium 35–69%, High >= 70%)
-      const riskLevel = record.risk_level || "Low";
-      const riskScore = record.risk_score !== undefined ? `${record.risk_score}%` : "";
-      let riskBadgeClass = "badge-risk-low";
-      if (riskLevel === "High") {
-        riskBadgeClass = "badge-risk-high";
-      } else if (riskLevel === "Medium") {
-        riskBadgeClass = "badge-risk-medium";
+    // Clean up any email in expandedStudentEmails that no longer has active loans
+    for (const email of Array.from(expandedStudentEmails)) {
+      if (!studentGroups[email]) {
+        expandedStudentEmails.delete(email);
+      }
+    }
+
+    const studentEmails = Object.keys(studentGroups).sort();
+
+    issuedAccordionContainer.innerHTML = studentEmails.map(email => {
+      const loans = studentGroups[email];
+      const loanCount = loans.length;
+      const isOpen = expandedStudentEmails.has(email);
+
+      // Total pending fine for this student
+      const totalFine = loans.reduce((sum, r) => sum + (Number(r.fine_amount) || 0), 0);
+      const fineBadge = totalFine > 0
+        ? `<span class="badge badge-danger">Fine: ₹${totalFine}</span>`
+        : `<span class="badge badge-success">Fine: ₹0</span>`;
+
+      // Highest risk badge across this student's loans
+      const riskWeight = { "High": 3, "Medium": 2, "Low": 1 };
+      let highestRisk = "Low";
+      let highestScore = 0;
+
+      loans.forEach(loan => {
+        const level = loan.risk_level || "Low";
+        const score = Number(loan.risk_score) || 0;
+        if (score > highestScore) highestScore = score;
+        if ((riskWeight[level] || 1) > (riskWeight[highestRisk] || 1)) {
+          highestRisk = level;
+        }
+      });
+
+      let highestRiskClass = "badge-risk-low";
+      if (highestRisk === "High") {
+        highestRiskClass = "badge-risk-high";
+      } else if (highestRisk === "Medium") {
+        highestRiskClass = "badge-risk-medium";
       }
 
-      const riskBadge = `<span class="badge ${riskBadgeClass}" title="Estimated Overdue Risk: ${riskScore}">${riskLevel} (${riskScore})</span>`;
+      const highestRiskBadge = `<span class="badge ${highestRiskClass}" title="Highest Estimated Overdue Risk: ${highestScore}%">Highest Risk: ${highestRisk}</span>`;
+
+      // Render nested table rows for this student's books
+      const rowsHtml = loans.map(record => {
+        const fine = Number(record.fine_amount || 0);
+        const overdue = Number(record.overdue_days || 0);
+        const bookFineBadge = fine > 0
+          ? `<span class="badge badge-danger" title="${overdue} days overdue">₹${fine} (${overdue}d)</span>`
+          : `<span class="badge badge-success">₹0</span>`;
+
+        const riskLevel = record.risk_level || "Low";
+        const riskScore = record.risk_score !== undefined ? `${record.risk_score}%` : "";
+        let itemRiskClass = "badge-risk-low";
+        if (riskLevel === "High") {
+          itemRiskClass = "badge-risk-high";
+        } else if (riskLevel === "Medium") {
+          itemRiskClass = "badge-risk-medium";
+        }
+        const riskBadge = `<span class="badge ${itemRiskClass}" title="Estimated Overdue Risk: ${riskScore}">${riskLevel} (${riskScore})</span>`;
+
+        return `
+          <tr>
+            <td style="font-weight: 600; color: var(--text-main);">${escapeHtml(record.book_title || 'Untitled')}</td>
+            <td>${escapeHtml(record.issue_date || '—')}</td>
+            <td>${escapeHtml(record.due_date || '—')}</td>
+            <td style="text-align: center;">${bookFineBadge}</td>
+            <td style="text-align: center;">${riskBadge}</td>
+            <td style="text-align: center;">
+              <button 
+                type="button" 
+                class="btn btn-sm btn-action-return checkout-return-btn"
+                data-record-id="${record.id}"
+                data-book-id="${record.book_id || ''}"
+                data-student-email="${escapeHtml(email)}"
+              >
+                Checkout / Return Book
+              </button>
+            </td>
+          </tr>
+        `;
+      }).join("");
 
       return `
-        <tr>
-          <td style="font-weight: 500;">${escapeHtml(record.student_email || '—')}</td>
-          <td style="font-weight: 600; color: var(--text-main);">${escapeHtml(record.book_title || 'Untitled')}</td>
-          <td>${escapeHtml(record.issue_date || '—')}</td>
-          <td>${escapeHtml(record.due_date || '—')}</td>
-          <td style="text-align: center;">${fineBadge}</td>
-          <td style="text-align: center;">${riskBadge}</td>
-          <td style="text-align: center;">
-            <button 
-              type="button" 
-              class="btn btn-sm btn-action-return checkout-return-btn"
-              data-record-id="${record.id}"
-              data-book-id="${record.book_id || ''}"
-            >
-              Checkout / Return Book
-            </button>
-          </td>
-        </tr>
+        <div class="accordion-item ${isOpen ? 'is-open' : ''}" data-student-email="${escapeHtml(email)}">
+          <div class="accordion-header" role="button" tabindex="0" aria-expanded="${isOpen ? 'true' : 'false'}">
+            <div class="accordion-student-info">
+              <span class="accordion-avatar-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="12" cy="7" r="4"></circle>
+                </svg>
+              </span>
+              <span class="accordion-student-email">${escapeHtml(email)}</span>
+            </div>
+            <div class="accordion-meta-group">
+              <span class="badge badge-student">${loanCount} Active Book${loanCount === 1 ? '' : 's'}</span>
+              ${fineBadge}
+              ${highestRiskBadge}
+              <span class="accordion-chevron">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </span>
+            </div>
+          </div>
+          <div class="accordion-collapse">
+            <div class="accordion-body">
+              <div class="table-responsive">
+                <table class="custom-table nested-table">
+                  <thead>
+                    <tr>
+                      <th>Book Title</th>
+                      <th>Issue Date</th>
+                      <th>Due Date</th>
+                      <th style="text-align: center;">Fine (₹)</th>
+                      <th style="text-align: center;">Return Risk</th>
+                      <th style="text-align: center;">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${rowsHtml}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
       `;
     }).join("");
+
+    // Attach listeners to Accordion Headers for smooth toggle
+    document.querySelectorAll(".accordion-header").forEach(header => {
+      header.addEventListener("click", (e) => {
+        if (e.target.closest("button") || e.target.closest("a")) return;
+        const item = header.closest(".accordion-item");
+        if (!item) return;
+        const email = item.getAttribute("data-student-email");
+        const isCurrentlyOpen = item.classList.contains("is-open");
+
+        if (isCurrentlyOpen) {
+          item.classList.remove("is-open");
+          header.setAttribute("aria-expanded", "false");
+          if (email) expandedStudentEmails.delete(email);
+        } else {
+          item.classList.add("is-open");
+          header.setAttribute("aria-expanded", "true");
+          if (email) expandedStudentEmails.add(email);
+        }
+      });
+
+      // Keyboard accessibility (Enter or Space toggles)
+      header.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          header.click();
+        }
+      });
+    });
 
     // Attach listeners to Return buttons
     document.querySelectorAll(".checkout-return-btn").forEach(btn => {
@@ -241,11 +378,18 @@ document.addEventListener("DOMContentLoaded", () => {
   // ACTION: RETURN BOOK / CLEARANCE
   // ==========================================
   async function handleReturnBook(e) {
+    e.stopPropagation();
     const btn = e.currentTarget;
     const recordId = btn.getAttribute("data-record-id");
     const bookId = btn.getAttribute("data-book-id");
+    const studentEmail = btn.getAttribute("data-student-email");
 
     if (!recordId) return;
+
+    // Keep this student's accordion open after return
+    if (studentEmail) {
+      expandedStudentEmails.add(studentEmail);
+    }
 
     btn.disabled = true;
     btn.textContent = "Returning...";
