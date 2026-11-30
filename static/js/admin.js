@@ -5,6 +5,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const addBookBtn = document.getElementById("add-book-btn");
   const inventoryTbody = document.getElementById("inventory-table-body");
   const issuedTbody = document.getElementById("issued-table-body");
+  const forecastTbody = document.getElementById("forecast-table-body");
+  const forecastTargetMonth = document.getElementById("forecast-target-month");
   const inventorySearch = document.getElementById("inventory-search");
   const refreshAllBtn = document.getElementById("refresh-all-btn");
   const toastContainer = document.getElementById("toast-container");
@@ -140,7 +142,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (response.ok && data.success) {
         showToast(data.message || `Book deleted successfully.`, "success");
-        await Promise.all([loadBooks(), loadIssuedRecords()]);
+        await Promise.all([loadBooks(), loadIssuedRecords(), loadDemandForecast()]);
       } else {
         showToast(data.message || "Failed to delete book.", "error");
         btn.disabled = false;
@@ -180,7 +182,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!records || records.length === 0) {
       issuedTbody.innerHTML = `
         <tr>
-          <td colspan="6" class="table-empty-state">
+          <td colspan="7" class="table-empty-state">
             No active issued books right now. All borrowed books are returned!
           </td>
         </tr>
@@ -195,6 +197,18 @@ document.addEventListener("DOMContentLoaded", () => {
         ? `<span class="badge badge-danger" title="${overdue} days overdue">₹${fine} (${overdue}d)</span>`
         : `<span class="badge badge-success">₹0</span>`;
 
+      // Color-coded Return Risk badge (Low < 35%, Medium 35–69%, High >= 70%)
+      const riskLevel = record.risk_level || "Low";
+      const riskScore = record.risk_score !== undefined ? `${record.risk_score}%` : "";
+      let riskBadgeClass = "badge-risk-low";
+      if (riskLevel === "High") {
+        riskBadgeClass = "badge-risk-high";
+      } else if (riskLevel === "Medium") {
+        riskBadgeClass = "badge-risk-medium";
+      }
+
+      const riskBadge = `<span class="badge ${riskBadgeClass}" title="Estimated Overdue Risk: ${riskScore}">${riskLevel} (${riskScore})</span>`;
+
       return `
         <tr>
           <td style="font-weight: 500;">${escapeHtml(record.student_email || '—')}</td>
@@ -202,6 +216,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <td>${escapeHtml(record.issue_date || '—')}</td>
           <td>${escapeHtml(record.due_date || '—')}</td>
           <td style="text-align: center;">${fineBadge}</td>
+          <td style="text-align: center;">${riskBadge}</td>
           <td style="text-align: center;">
             <button 
               type="button" 
@@ -249,8 +264,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (response.ok && data.success) {
         showToast("Book returned and inventory updated successfully!", "success");
-        // Immediately refresh both tables
-        await Promise.all([loadBooks(), loadIssuedRecords()]);
+        // Immediately refresh all tables
+        await Promise.all([loadBooks(), loadIssuedRecords(), loadDemandForecast()]);
       } else {
         showToast(data.message || "Failed to return book.", "error");
         btn.disabled = false;
@@ -304,8 +319,8 @@ document.addEventListener("DOMContentLoaded", () => {
           showToast(`"${title}" added to inventory!`, "success");
           addBookForm.reset();
           document.getElementById("book-copies").value = "5";
-          // Immediately reload books
-          await loadBooks();
+          // Immediately reload books and forecast
+          await Promise.all([loadBooks(), loadDemandForecast()]);
         } else {
           showToast(data.message || "Failed to add book.", "error");
         }
@@ -341,6 +356,75 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // ==========================================
+  // FETCH & RENDER AI INVENTORY DEMAND FORECAST
+  // ==========================================
+  async function loadDemandForecast() {
+    if (!forecastTbody) return;
+    try {
+      const response = await fetch("/api/admin/demand-forecast");
+      const data = await response.json();
+      const items = Array.isArray(data) ? data : (data.forecast || []);
+      renderForecastTable(items);
+    } catch (err) {
+      console.error("Error fetching demand forecast:", err);
+      forecastTbody.innerHTML = `
+        <tr>
+          <td colspan="4" class="table-empty-state" style="color: var(--danger);">
+            Failed to load AI demand forecast.
+          </td>
+        </tr>
+      `;
+    }
+  }
+
+  function renderForecastTable(items) {
+    if (!forecastTbody) return;
+    if (!items || items.length === 0) {
+      forecastTbody.innerHTML = `
+        <tr>
+          <td colspan="4" class="table-empty-state">
+            No demand forecast data available.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    if (items[0] && items[0].target_month_name && forecastTargetMonth) {
+      forecastTargetMonth.textContent = `Forecast for ${items[0].target_month_name}`;
+    }
+
+    forecastTbody.innerHTML = items.map(item => {
+      const category = escapeHtml(item.category || "General");
+      const totalCopies = Number(item.current_total_copies || 0);
+      const availCopies = Number(item.current_available_copies || 0);
+      const predictedDemand = Number(item.predicted_demand || 0).toFixed(1);
+      const recommendedOrder = Number(item.recommended_order || 0);
+
+      const orderBadge = recommendedOrder > 0
+        ? `<span class="badge badge-procure-alert">+${recommendedOrder} Copies Needed</span>`
+        : `<span class="badge badge-success">Stock Adequate (0)</span>`;
+
+      return `
+        <tr>
+          <td style="font-weight: 600; color: var(--text-main);">
+            ${category}
+          </td>
+          <td style="text-align: center; font-weight: 600;">
+            ${totalCopies} <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 400;">(${availCopies} avail)</span>
+          </td>
+          <td style="text-align: center; font-weight: 700; color: #2563eb;">
+            ${predictedDemand} <span style="font-size: 0.8rem; font-weight: 400; color: var(--text-muted);">borrows</span>
+          </td>
+          <td style="text-align: center;">
+            ${orderBadge}
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  // ==========================================
   // STATS COUNTER UPDATE
   // ==========================================
   function updateStats() {
@@ -356,7 +440,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (refreshAllBtn) {
     refreshAllBtn.addEventListener("click", async () => {
       refreshAllBtn.disabled = true;
-      await Promise.all([loadBooks(), loadIssuedRecords()]);
+      await Promise.all([loadBooks(), loadIssuedRecords(), loadDemandForecast()]);
       showToast("Dashboard synchronized with Firebase Firestore.", "success");
       refreshAllBtn.disabled = false;
     });
@@ -374,5 +458,5 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Initial Data Load
-  Promise.all([loadBooks(), loadIssuedRecords()]);
+  Promise.all([loadBooks(), loadIssuedRecords(), loadDemandForecast()]);
 });
