@@ -209,12 +209,48 @@
                 <th>Issue Date</th>
                 <th>Due Date</th>
                 <th style="text-align: center;">Fine (₹)</th>
+                <th style="text-align: center;">Return Risk</th>
                 <th style="text-align: center;">Action</th>
               </tr>
             </thead>
             <tbody id="issued-table-body">
               <tr>
-                <td colspan="6" class="table-empty-state">Loading issued records...</td>
+                <td colspan="7" class="table-empty-state">Loading issued records...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 4: AI Inventory Procurement Forecast -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-title-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="20" x2="18" y2="10"></line>
+                <line x1="12" y1="20" x2="12" y2="4"></line>
+                <line x1="6" y1="20" x2="6" y2="14"></line>
+              </svg>
+            </span>
+            <h2 class="card-title">AI Inventory Procurement Forecast (Random Forest Regressor)</h2>
+          </div>
+          <span class="badge badge-procure-info" id="forecast-target-month">Next Month Forecast</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="custom-table" id="forecast-table">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th style="text-align: center;">Current Stock</th>
+                <th style="text-align: center;">Predicted Next-Month Demand</th>
+                <th style="text-align: center;">Recommended Copies to Order</th>
+              </tr>
+            </thead>
+            <tbody id="forecast-table-body">
+              <tr>
+                <td colspan="4" class="table-empty-state">Loading AI procurement forecast...</td>
               </tr>
             </tbody>
           </table>
