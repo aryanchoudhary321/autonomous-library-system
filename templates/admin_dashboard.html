@@ -184,7 +184,7 @@
         </div>
       </section>
 
-      <!-- SECTION 3: Active Issued Books Table -->
+      <!-- SECTION 3: Active Issued Books Accordion (Clearance Queue) -->
       <section class="card">
         <div class="card-header">
           <div class="card-title-group">
@@ -200,25 +200,8 @@
           </div>
         </div>
 
-        <div class="table-responsive">
-          <table class="custom-table" id="issued-table">
-            <thead>
-              <tr>
-                <th>Student Email</th>
-                <th>Book Title</th>
-                <th>Issue Date</th>
-                <th>Due Date</th>
-                <th style="text-align: center;">Fine (₹)</th>
-                <th style="text-align: center;">Return Risk</th>
-                <th style="text-align: center;">Action</th>
-              </tr>
-            </thead>
-            <tbody id="issued-table-body">
-              <tr>
-                <td colspan="7" class="table-empty-state">Loading issued records...</td>
-              </tr>
-            </tbody>
-          </table>
+        <div id="issued-accordion-container" class="accordion-container">
+          <div class="table-empty-state">Loading active issued records...</div>
         </div>
       </section>
 
